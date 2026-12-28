@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.OSV
+*.osv
+*.mp4
+*.jpg
+*.raw

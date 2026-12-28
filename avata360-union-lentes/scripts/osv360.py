@@ -40,9 +40,9 @@ def codec(qp): return ['-r','30']+(['-c:v','hevc_nvenc','-profile:v','main10','-
 _m={}
 def datos(f):
     if f in _m: return _m[f]
+    if not os.path.isfile(f): sys.exit(f'File not found: {f}')
     c=os.path.join(CACHE,re.sub(r'\W','_',os.path.basename(f))+f'_{os.path.getsize(f)}.json')
     if os.path.exists(c): _m[f]=json.load(open(c)); _m[f]['_c']=c; return _m[f]
-    if not os.path.isfile(f): sys.exit(f'File not found: {f}')
     try: L=[v for a,w,v in parse(campo(next(paquetes(f,2)),2,5)) if a in(3,4)]
     except (StopIteration,IndexError,ValueError): sys.exit('This does not look like an original .OSV file from the DJI Avata 360')
     # 1-4 fx fy cx cy, 5-8 k1..k4 y 15 = k5: SIN k5 la imagen se deforma a partir de 66 grados

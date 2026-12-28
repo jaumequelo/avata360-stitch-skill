@@ -14,6 +14,8 @@ Use it as a [Claude Code](https://code.claude.com/docs) skill ("make me a vertic
 | Doubled edges at the join | The upper lens is tilted more than 1° relative to the lower one, and it varies per video | Measures and corrects the tilt from your own footage |
 | Seam across the horizon | Lenses joined at 90° | Seam moved to 95°, normally in the sky |
 | Shake and wobble | Vibration and rolling shutter | Uses the drone's gyroscope data line by line |
+| Bumps and swaying that the gyro cannot see | Wind, sideways movement, sudden turns | Measures the leftover motion and turns the virtual camera inside the 360 sphere, without cropping |
+| The subject jumps while flying fast | The drone pitches forward and the subject crosses the seam | Moves the seam below the subject (86°) |
 
 Measured on our test footage: ignoring `k5` caused a 21 % scale error at 90° and 37 % at 94°. After calibration the median mismatch between lenses was about 0.03–0.08°.
 
@@ -21,7 +23,7 @@ Measured on our test footage: ignoring `k5` caused a 21 % scale error at 90° an
 
 - Original `.OSV` files from the drone (not files already exported from DJI Studio)
 - Python 3.9 or newer
-- [FFmpeg](https://ffmpeg.org/download.html) **7 or newer, built with OpenCL** (check: `ffmpeg -filters` lists `program_opencl`)
+- [FFmpeg](https://ffmpeg.org/download.html) **7 or newer, built with OpenCL** (check: `ffmpeg -filters` lists `program_opencl` and `vidstabdetect`)
 - A graphics card with OpenCL. NVIDIA also gets faster decoding and encoding; others fall back to the CPU
 
 Tested on Windows 11, Python 3.13, FFmpeg 9.1 and a GTX 1650 (4 GB), with footage from **one** drone. macOS and Linux are untested: reports are welcome.
@@ -86,6 +88,18 @@ The four numbers are: frame, heading in degrees, tilt (negative looks down) and 
 - `speed`: `[second, source frames per output frame]`. `1` is real time, `4` is four times faster. Whole numbers look smoother.
 - `camera`: `[source frame, heading, tilt, field of view]`. The movement between points is smoothed. Do not jump from 360 to 0: use negative headings.
 
+### Stabilisation options
+
+All optional, inside the same plan:
+
+- `"stabilize": 2`: number of correction passes. `0` uses the gyroscope only and is about three times faster, good for drafts.
+- `"smooth": 1.0`: seconds of smoothing. Higher values float more; lower values follow your camera plan more closely.
+- `"focus": [[1000, 0.35, 0.15]]`: `[source frame, height, half-size]` of the area to keep steady, as fractions of the picture height. Over water, point it at the coast or the horizon, because waves confuse the measurement.
+- `"seam": [[1000, 95]]`: forces the seam angle. Normally automatic.
+- `"skip": [[975, 1003]]`: source frames to jump over. By default, short sun flashes on the lens are detected and skipped when the footage is sped up. Use `[]` to turn it off.
+
+Each pass prints the remaining jerk in pixels. Speeds above 10x multiply every bump.
+
 Output is 1080×1920 at 30 fps, without audio or colour grading.
 
 ## Troubleshooting
@@ -96,6 +110,7 @@ Output is 1080×1920 at 30 fps, without audio or colour grading.
 | `No such filter: program_opencl` | Your FFmpeg has no OpenCL: use a "full" build |
 | `not enough texture` | The video is mostly sky or sea. A default alignment is used; check the result |
 | `check` above 3 px | Something is very close to the drone, or recalibration is needed |
+| `flight` still shows bumps | Set `focus` on your subject, raise `smooth` to 1.5 or lower the speed |
 | You can see the drone | Change the heading: its body hides one side of the view |
 | NVIDIA problems | Set `OSV_HW=cpu` to decode and encode on the CPU |
 

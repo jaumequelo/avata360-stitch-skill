@@ -125,6 +125,10 @@ def quat(T,t):
 def base(az,el):
     a,e=math.radians(az),math.radians(el); f=[math.cos(e)*math.cos(a),math.cos(e)*math.sin(a),-math.sin(e)]; r=[-math.sin(a),math.cos(a),0]
     return r,[f[1]*r[2]-f[2]*r[1],f[2]*r[0]-f[0]*r[2],f[0]*r[1]-f[1]*r[0]],f
+def gira(b,yaw=0,cab=0,ala=0):
+    """giro pequeno (grados) en los ejes de la propia camara: derecha, arriba y en sentido horario"""
+    r,d,w=b; mz=lambda a,x,b,y: [a*p+b*q for p,q in zip(x,y)]; C=lambda g:(math.cos(math.radians(g)),math.sin(math.radians(g)))
+    c,s=C(yaw); w,r=mz(c,w,s,r),mz(c,r,-s,w); c,s=C(cab); w,d=mz(c,w,-s,d),mz(c,d,s,w); c,s=C(ala); r,d=mz(c,r,s,d),mz(c,d,-s,r); return r,d,w
 def hermite(P,x):
     xs=[p[0] for p in P]; ys=[p[1] for p in P]; n=len(xs)
     if n==1 or x<=xs[0]: return ys[0]
@@ -134,13 +138,13 @@ def hermite(P,x):
     i=bisect.bisect_right(xs,x)-1; h=xs[i+1]-xs[i]; t=(x-xs[i])/h
     return ys[i]*(1+2*t)*(1-t)**2+h*m[i]*t*(1-t)**2+ys[i+1]*t*t*(3-2*t)+h*m[i+1]*t*t*(t-1)
 def tramo(f,G,cam,out,W=1080,H=1920,cs=CS,ca=CA,cod=None):
-    """G: fotogramas de origen (decimales permitidos); cam: (az,el,fov vertical) por fotograma"""
+    """G: fotogramas de origen (decimales permitidos); cam: (az,el,fov vertical[,yaw,cabeceo,alabeo]) por fotograma"""
     om=alin(f); T=datos(f); NF=len(T['F']); N=len(G); V=[];R=[];P=[]; A=[min(int(g),NF-2) for g in G]
-    for g,a,(az,el,fov) in zip(G,A,cam):
-        r,d,w=base(az,el); V+=r+d+w+[math.tan(math.radians(fov)/2)]; P.append(min(max(g-a,0),1))
+    for g,a,c in zip(G,A,cam):
+        fov=c[2]; r,d,w=gira(base(c[0],c[1]),*c[3:]); V+=r+d+w+[math.tan(math.radians(fov)/2)]; P.append(min(max(g-a,0),1))
         R+=cuats(T,a)+cuats(T,a+1)
     s=open(f'{AQ}/union.cl').read()
-    for a,b in (('@N@',N),('@V@',fl(V)),('@R@',fl(R)),('@P@',fl(P)),('@CAL@',fl(T['inf'])),('@CAU@',fl(T['sup'])),('@OM@',fl(om)),('@FC@',f'{FC:.5f}'),('@DT@',f'{DT:.5f}'),('@CS@',f'{cs:.2f}'),('@CA@',f'{ca:.2f}'),('@MODO@',0),('@COR@','91.0f'),('@GAN@','1.0f,1.0f,1.0f')): s=s.replace(a,str(b))
+    for a,b in (('@N@',N),('@V@',fl(V)),('@R@',fl(R)),('@P@',fl(P)),('@CAL@',fl(T['inf'])),('@CAU@',fl(T['sup'])),('@OM@',fl(om)),('@FC@',f'{FC:.5f}'),('@DT@',f'{DT:.5f}'),('@CS@',fl(cs if isinstance(cs,list) else [cs]*N)),('@CA@',f'{ca:.2f}'),('@MODO@',0),('@COR@','91.0f'),('@GAN@','1.0f,1.0f,1.0f')): s=s.replace(a,str(b))
     tmp=tempfile.mkdtemp(dir=CACHE); open(f'{tmp}/k.cl','w').write(s); F0=A[0]; out=os.path.abspath(out)
     sel=lambda I: "select='"+'+'.join('('+'+'.join(f'eq(n,{i-F0})' for i in I[j:j+20])+')' for j in range(0,N,20))+("',hwdownload" if hw()=='cuda' else "'")+",format=p010,setpts=N/(30*TB),hwupload"
     B=[x+1 for x in A]
@@ -149,20 +153,127 @@ def tramo(f,G,cam,out,W=1080,H=1920,cs=CS,ca=CA,cod=None):
     shutil.rmtree(tmp,ignore_errors=True)
     if r.returncode: sys.exit('ERROR ffmpeg: '+r.stderr[-600:])
 def foto(f,g,c,out,**k): tramo(f,[float(g)],[c],out,cod=['-q:v','2','-pix_fmt','yuvj420p','-update','1'],**k)
-def vuelo(p,out):
-    p={{'start':'inicio','seconds':'segundos','speed':'velocidad','camera':'camara','reverse':'inverso'}.get(k,k):v for k,v in p.items()}
-    G=[];g=p['inicio']; N=round(p['segundos']*30)
-    for i in range(N): G.append(g); g+=hermite(p['velocidad'],i/30)
-    if G[-1]>len(datos(p['video'])['F'])-2: sys.exit(f"The plan reaches frame {G[-1]:.0f} but the video has {len(datos(p['video'])['F'])}")
-    cam=[tuple(hermite([(c[0],c[j]) for c in p['camara']],g) for j in (1,2,3)) for g in G]; L=[]
+def hacia(T,g,az,el):
+    """angulo (grados) entre una direccion del mundo y el eje de la lente inferior: >90 la ve mejor la superior"""
+    q=quat(T,T['F'][int(g)]+OFF*1000); w=base(az,el)[2]; u=[-x for x in q[1:]]; z=lambda a,b:[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+    c=z(u,[x+q[0]*y for x,y in zip(z(u,w),w)]); return math.degrees(math.acos(max(-1,min(1,-(w[0]+2*c[0])))))
+def union(p,G,cam,foco):
+    """aparta la union del centro de interes: por encima (95) si lo ve la lente inferior, por debajo (86) si el dron vuela
+    inclinado y lo ve la superior. Sin esto el motivo cambia de lente a ratos y da un golpe"""
+    if p.get('union'): return [hermite(p['union'],g) for g in G]
+    T=datos(p['video']); th=suaviza([hacia(T,g,c[0],c[1]+math.degrees(math.atan((1-2*f[0])*math.tan(math.radians(c[2])/2)))) for g,c,f in zip(G,cam,foco)],20)
+    return [max(86.0,min(CS,x)) for x in suaviza([86.0 if t>91 else CS for t in th],8)]
+# --- estabilizacion visual: mide lo que se mueve la imagen ya enderezada y lo corrige girando la camara dentro de la esfera ---
+def ajusta(P,yc,aw,ah):
+    """similitud robusta con mas peso alrededor del centro de interes (0,yc): dx, dy (px), giro (grados)"""
+    P=[(-u,-v,x,y-yc,math.exp(-.5*((x/aw)**2+((y-yc)/ah)**2))) for u,v,x,y in P if abs(y-yc)<2.2*ah]
+    if len(P)<8: return None
+    def md(L):
+        L=sorted(L); t=sum(w for _,w in L)/2; k=0
+        for v,w in L:
+            k+=w
+            if k>=t: return v
+    tx,ty,s,r=md([(p[0],p[4]) for p in P]),md([(p[1],p[4]) for p in P]),0,0
+    for _ in range(12):
+        e=[math.hypot(p[0]-tx-s*p[2]+r*p[3],p[1]-ty-s*p[3]-r*p[2]) for p in P]; c=max(.7,1.5*md([(x,p[4]) for x,p in zip(e,P)])); w=[p[4]/(1+(x/c)**2)**2 for x,p in zip(e,P)]
+        n=sum(w); mx,my,mu,mv=(sum(a*p[k] for a,p in zip(w,P))/n for k in (2,3,0,1)); d=sum(a*((p[2]-mx)**2+(p[3]-my)**2) for a,p in zip(w,P))+n*400
+        s=sum(a*((p[2]-mx)*(p[0]-mu)+(p[3]-my)*(p[1]-mv)) for a,p in zip(w,P))/d; r=sum(a*((p[2]-mx)*(p[1]-mv)-(p[3]-my)*(p[0]-mu)) for a,p in zip(w,P))/d
+        tx=mu-s*mx+r*my; ty=mv-s*my-r*mx
+    return tx,ty,math.degrees(r)
+def mide(v,foco,W=1080,H=1920):
+    """movimiento entre fotogramas en el centro de interes. foco: (y, semialtura) por fotograma, en fraccion de alto"""
+    t=tempfile.mkdtemp(dir=CACHE)
+    r=corre([FF,'-v','error','-i',os.path.abspath(v),'-vf','format=yuv420p,vidstabdetect=shakiness=9:accuracy=15:stepsize=4:mincontrast=0.15:fileformat=ascii:result=m.trf','-f','null','-'],cwd=t,text=True)
+    if r.returncode: sys.exit('ERROR vidstabdetect: '+r.stderr[-400:])
+    L=[[tuple(map(int,q)) for q in re.findall(r'LM (-?\d+) (-?\d+) (\d+) (\d+)',l)] for l in open(f'{t}/m.trf') if l.startswith('Frame')]; shutil.rmtree(t,ignore_errors=True)
+    V=[];A=[(0,0,0)]; aj=lambda q,y,h: ajusta([(u,v,x-W/2,z-H/2) for u,v,x,z in q],(y-.5)*H,.45*W,h*H)
+    for l,(y,h) in zip(L,foco): V.append(aj(l,y,h))
+    V[0]=V[1] or (0,0,0)
+    # un golpe de camara cambia por igual el movimiento de TODOS los puntos, esten cerca o lejos; la perspectiva no
+    for i in range(1,len(L)):
+        V[i]=V[i] or V[i-1]; d={q[2:]:q[:2] for q in L[i-1]}; A.append((aj([(q[0]-d[q[2:]][0],q[1]-d[q[2:]][1],*q[2:]) for q in L[i] if q[2:] in d],*foco[i]) if i>1 else None) or (0,0,0))
+    M=[]
+    for k in range(3):         # rapido: de las diferencias; lento: de la medida directa
+        c=0;C=[]
+        for x in A: c+=x[k]; C.append(c)
+        D=[v[k]-x for v,x in zip(V,C)]; n=len(D); D=[sorted(D[max(0,i-7):i+8])[len(D[max(0,i-7):i+8])//2] for i in range(n)]; D=suaviza(D,8); M.append([x+y for x,y in zip(C,D)])
+    M=[tuple(x) for x in zip(*M)]; M[0]=(0,0,0); return M
+def suaviza(X,s):
+    """recta local con pesos gaussianos: no frena ni acelera la camara en los extremos"""
+    o=[];n=len(X);k=int(3*s)
+    for i in range(n):
+        W=A=Y=AA=AY=0
+        for j in range(max(0,i-k),min(n,i+k+1)): d=j-i; g=math.exp(-.5*(d/s)**2); W+=g;A+=g*d;Y+=g*X[j];AA+=g*d*d;AY+=g*d*X[j]
+        o.append((AA*Y-A*AY)/(W*AA-A*A))
+    return o
+def tirones(M):
+    """cambio brusco entre fotogramas (px): mediana, percentil 95 y maximo"""
+    a=sorted(max(abs(M[i][j]-(M[i-1][j]+M[i+1][j])/2) for j in (0,1)) for i in range(2,len(M)-1)); return a[len(a)//2],a[int(len(a)*.95)],a[-1]
+def corrige(M,cam,foco,s,H=1920):
+    """convierte el movimiento sobrante en giros de camara y los suma a los que ya hubiera"""
+    P=[[0],[0],[0]]
+    for m in M[1:]:
+        for k in range(3): P[k].append(P[k][-1]+m[k])
+    X,Y,A=(([a-b for a,b in zip(q,suaviza(q,z))]) for q,z in zip(P,(s,s,min(s,12)))); o=[]
+    for c,x,y,a,(fy,_) in zip(cam,X,Y,A,foco):
+        a=max(-1.5,min(1.5,a)); ppg=H/2/math.tan(math.radians(c[2])/2)*math.pi/180; z=c[3:] or (0,0,0)
+        o.append((*c[:3],z[0]+(x+(fy-.5)*H*math.radians(a))/ppg,z[1]-y/ppg,z[2]+a))
+    return o
+def dibuja(p,G,cam,out,cs=CS):
+    N=len(G); L=[]; b=os.path.splitext(os.path.abspath(out))[0]
     for i in range(0,N,180):   # tramos de 180: limite de constantes de OpenCL
-        L.append(f'{os.path.splitext(os.path.abspath(out))[0]}_{i:05d}.mp4'); tramo(p['video'],G[i:i+180],cam[i:i+180],L[-1])
+        L.append(f'{b}_{i:05d}.mp4'); tramo(p['video'],G[i:i+180],cam[i:i+180],L[-1],cs=cs[i:i+180] if isinstance(cs,list) else cs)
     e=[]
     for x in L: e+=['-i',x]
-    fc=''.join(f'[{i}]' for i in range(len(L)))+f"concat=n={len(L)}:v=1:a=0{',reverse' if p.get('inverso') else ''},setpts=N/(30*TB)[v]"
-    r=corre([FF,'-v','error','-y']+e+['-filter_complex',fc,'-map','[v]']+codec(14)+[out],text=True)
+    r=corre([FF,'-v','error','-y']+e+['-filter_complex',''.join(f'[{i}]' for i in range(len(L)))+f"concat=n={len(L)}:v=1:a=0{',reverse' if p.get('inverso') else ''},setpts=N/(30*TB)[v]",'-map','[v]']+codec(14)+[out],text=True)
     if r.returncode: sys.exit(r.stderr[-500:])
     for x in L: os.remove(x)
+def destellos(v,G):
+    """tramos de origen con un destello del sol de 1-3 fotogramas: a camara rapida parecen un golpe"""
+    t=corre([FF,'-v','error','-i',os.path.abspath(v),'-vf','format=yuv420p,crop=iw:ih*0.45:0:ih*0.1,scale=270:-2,signalstats,metadata=print:file=-','-f','null','-'],text=True).stdout
+    X=[list(map(float,q)) for q in zip(*[re.findall(k+r'=([\d.]+)',t) for k in ('YLOW','UAVG','VAVG')])]; n=len(X); B=[]
+    for i in range(1,n-1):
+        w=X[max(0,i-6):i+7]; d=[X[i][j]-sorted(a[j] for a in w)[len(w)//2] for j in range(3)]
+        if G[i+1]-G[i-1]>=6 and d[0]>2.5 and abs(d[1])+abs(d[2])>.5: B.append(i)   # aclara las sombras y ademas tine
+    H=[]
+    for i in B:
+        if H and i-H[-1][1]<=2: H[-1][1]=i
+        else: H.append([i,i])
+    return [[G[a-1]+1,G[b+1]-1] for a,b in H if b-a<3]
+def tiempos(p,H,k=1.0):
+    """fotograma de origen de cada fotograma de salida, saltando los tramos H"""
+    G=[];g=p['inicio']
+    for i in range(round(p['segundos']*30)):
+        for a,b in H:
+            if a<=g<b: g=b
+        G.append(g); g+=k*hermite(p['velocidad'],i/30)
+    return G
+def vuelo(p,out):
+    p={{'start':'inicio','seconds':'segundos','speed':'velocidad','camera':'camara','reverse':'inverso','stabilize':'pasadas','smooth':'suavizado','focus':'foco','seam':'union','skip':'evita'}.get(k,k):v for k,v in p.items()}
+    NF=len(datos(p['video'])['F']); F=p.get('foco') or [[0,.45,.22]]; H=[list(x) for x in p.get('evita',[])]
+    def prepara():
+        G=tiempos(p,H); k=1.0
+        while H and G[-1]>NF-2 and k>.8: k-=.005; G=tiempos(p,H,k)   # los saltos no deben agotar el video
+        if G[-1]>NF-2: sys.exit(f"The plan reaches frame {G[-1]:.0f} but the video has {NF}")
+        cam=[tuple(hermite([(c[0],c[j]) for c in p['camara']],g) for j in (1,2,3)) for g in G]; foco=[tuple(hermite([(c[0],c[j]) for c in F],g) for j in (1,2)) for g in G]
+        return G,cam,foco,union(p,G,cam,foco)
+    G,cam,foco,cs=prepara(); N=len(G); print('  seam at %.0f-%.0f deg'%(min(cs),max(cs)),flush=True)
+    inv=p.pop('inverso',False); s=30*float(p.get('suavizado',1.0)); n=int(p.get('pasadas',2)); mejor=None
+    for k in range(n+1):       # se mide siempre en orden de grabacion; la inversion va al final
+        dibuja(p,G,cam,out,cs)
+        if not n: break
+        if k==0 and 'evita' not in p:
+            H+=destellos(out,G)
+            if H: print('  sun flashes skipped at source frames',[[round(x) for x in h] for h in H],flush=True); G,cam,foco,cs=prepara(); dibuja(p,G,cam,out,cs)
+        M=mide(out,foco); t=tirones(M); print(f'  pass {k}: jerk median {t[0]:.2f} px, p95 {t[1]:.2f}, max {t[2]:.1f}',flush=True)
+        if mejor is None or t[1]<mejor[0]: mejor=(t[1],cam,k)
+        if k<n: cam=corrige(M,cam,foco,s)
+    if n and mejor[2]!=n: dibuja(p,G,mejor[1],out,cs); print('  best pass:',mejor[2])
+    if n: print('  largest camera correction: %.1f deg'%max(math.hypot(c[3],c[4]) if len(c)>3 else 0 for c in mejor[1]))
+    if inv:
+        a=os.path.splitext(os.path.abspath(out))[0]+'_r.mp4'; os.replace(out,a); r=corre([FF,'-v','error','-y','-i',a,'-vf','reverse,setpts=N/(30*TB)']+codec(14)+[out],text=True)
+        if r.returncode: sys.exit(r.stderr[-500:])
+        os.remove(a)
     print(out,'|',N,'frames, source %.0f-%.0f'%(G[0],G[-1]))
 def prueba(f,g,c,W=1080,H=1920,B=40,M=14):
     """mismo fotograma con la union a 91.5 y a 97 grados; devuelve el desplazamiento (px) donde cambia la lente"""

@@ -11,7 +11,7 @@ __constant float U[9]={@CAU@};
 const sampler_t sm=CLK_NORMALIZED_COORDS_TRUE|CLK_ADDRESS_CLAMP_TO_EDGE|CLK_FILTER_LINEAR;
 float rad(float t,__constant float*C){float q=t*t;return t*(1+q*(C[4]+q*(C[5]+q*(C[6]+q*(C[7]+q*C[8])))));}
 float2 lens(float3 d){float th=acos(clamp(-d.x,-1.0f,1.0f));float n=length(d.yz);float2 e=n>1e-6f?d.yz/n:(float2)(0,0);float r=rad(min(th,1.76f),C);return (float2)(-C[0]*r*e.x+C[2],C[1]*r*e.y+C[3])/3840.0f;}
-float2 lenu(float3 d){d=normalize(d+cross((float3)(@OM@)*0.01745329f,d));float th=acos(clamp(d.x,-1.0f,1.0f));float n=length(d.yz);float2 e=n>1e-6f?d.yz/n:(float2)(0,0);e+=@FC@f*(1.575f-th)*e.x*(float2)(-e.y,e.x);th+=@DT@f*(th-1.448f)*e.y;float r=rad(min(th,1.76f),U);return (float2)(U[0]*r*e.x+U[2],U[1]*r*e.y+U[3])/3840.0f;}
+float2 lenu(float3 d){d=normalize(d+cross((float3)(@OM@)*0.01745329f,d));float th=acos(clamp(d.x,-1.0f,1.0f));float n=length(d.yz);float2 e=n>1e-6f?d.yz/n:(float2)(0,0);e+=@FC@f*(1.575f-th)*e.x*(float2)(-e.y,e.x);th+=@DT@f*(th-1.448f)*e.y;{float b=max(th-1.553f,0.0f);th+=0.16f*b*b*e.y;}float r=rad(min(th,1.76f),U);return (float2)(U[0]*r*e.x+U[2],U[1]*r*e.y+U[3])/3840.0f;}
 float3 rot(float4 q,float3 v){float3 u=-q.yzw;return v+2.0f*cross(u,cross(u,v)+q.x*v);} // conjugado: mundo->camara
 float4 cub(__read_only image2d_t im,float2 q){float2 z=convert_float2(get_image_dim(im));float2 x=q*z-0.5f,f=x-floor(x),b=floor(x)+0.5f;
  float2 w0=f*(-0.5f+f*(1.0f-0.5f*f)),w1=1.0f+f*f*(-2.5f+1.5f*f),w2=f*(0.5f+f*(2.0f-1.5f*f)),w3=f*f*(-0.5f+0.5f*f);

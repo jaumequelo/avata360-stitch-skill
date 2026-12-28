@@ -240,6 +240,15 @@ def destellos(v,G):
         if H and i-H[-1][1]<=2: H[-1][1]=i
         else: H.append([i,i])
     return [[G[a-1]+1,G[b+1]-1] for a,b in H if b-a<3]
+def sacudidas(T,a,b,lim=60):
+    """tramos de origen en los que el dron gira a mas de lim grados/s: salen movidos y no tienen arreglo"""
+    H=[]
+    for g in range(max(0,int(a)),min(int(b)+1,len(T['F'])-1)):
+        c=sum(x*y for x,y in zip(quat(T,T['F'][g]),quat(T,T['F'][g+1]))); v=math.degrees(2*math.acos(min(1,abs(c))))*FPS
+        if v>lim:
+            if H and g-H[-1][1]<=15: H[-1][1]=g; H[-1][2]=max(v,H[-1][2])
+            else: H.append([g,g,v])
+    return H
 def tiempos(p,H,k=1.0):
     """fotograma de origen de cada fotograma de salida, saltando los tramos H"""
     G=[];g=p['inicio']
@@ -257,7 +266,9 @@ def vuelo(p,out):
         if G[-1]>NF-2: sys.exit(f"The plan reaches frame {G[-1]:.0f} but the video has {NF}")
         cam=[tuple(hermite([(c[0],c[j]) for c in p['camara']],g) for j in (1,2,3)) for g in G]; foco=[tuple(hermite([(c[0],c[j]) for c in F],g) for j in (1,2)) for g in G]
         return G,cam,foco,union(p,G,cam,foco)
-    G,cam,foco,cs=prepara(); N=len(G); print('  seam at %.0f-%.0f deg'%(min(cs),max(cs)),flush=True)
+    G,cam,foco,cs=prepara(); N=len(G)
+    for a,b,v in sacudidas(datos(p['video']),G[0],G[-1]): print(f'  warning: the drone shakes at {v:.0f} deg/s in source frames {a}-{b}; that footage is blurred, avoid it if you can',flush=True)
+    print('  seam at %.0f-%.0f deg'%(min(cs),max(cs)),flush=True)
     inv=p.pop('inverso',False); s=30*float(p.get('suavizado',1.0)); n=int(p.get('pasadas',2)); mejor=None
     for k in range(n+1):       # se mide siempre en orden de grabacion; la inversion va al final
         dibuja(p,G,cam,out,cs)

@@ -98,7 +98,7 @@ Todas opcionales, dentro del mismo plan:
 - `"union": [[1000, 95]]`: fija el ángulo de la unión. Normalmente es automático.
 - `"evita": [[975, 1003]]`: fotogramas de origen que se saltan. Por defecto detecta y salta los destellos breves del sol en la lente cuando el vídeo va acelerado. Con `[]` se desactiva.
 
-Cada pasada muestra el tirón que queda, en píxeles. Las velocidades superiores a 10x multiplican cualquier golpe.
+Cada pasada muestra el tirón que queda, en píxeles. También avisa si el dron da sacudidas fuertes en algún tramo: esos fotogramas salen movidos y conviene dejarlos fuera. Las velocidades superiores a 10x multiplican cualquier golpe.
 
 El resultado sale en 1080×1920 a 30 fps, sin audio ni retoque de color.
 

@@ -30,6 +30,7 @@ Always get images out of an `.OSV` with `scripts/osv360.py`. Do not use ffmpeg's
    - `focus`: [[source frame, height, half-size]] as fractions of the picture height, default [[0, 0.45, 0.22]]. Point it at the subject. **Over water always set it to the castle, coast or horizon**, because waves mislead the measurement.
    - `seam`: [[source frame, degrees]] only to override the automatic seam (86-95).
    - `skip`: [[from, to]] source frames to jump over. By default short sun flashes on the lens are found and skipped, because at high speed they look like a bump; pass `[]` to turn that off.
+   - If it warns that the drone shakes in some source frames, end the shot before them or `skip` them: blurred frames cannot be fixed.
    - The command prints the jerk per pass. Aim for p95 below 0.5 px. Avoid speeds above 10x: real bumps get multiplied.
 4. `python osv360.py check VIDEO.OSV FRAME AZ EL FOV` at 2-3 points of every shot. Normal median: 0-2 px. Above 3 px, recalibrate and look at the frame before delivering. `areas=0` only means there was no texture to measure.
 5. Do not dismiss isolated jerk peaks as "sea glitter": look at those frames. Do not add `vidstab` afterwards.

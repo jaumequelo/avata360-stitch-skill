@@ -98,7 +98,7 @@ All optional, inside the same plan:
 - `"seam": [[1000, 95]]`: forces the seam angle. Normally automatic.
 - `"skip": [[975, 1003]]`: source frames to jump over. By default, short sun flashes on the lens are detected and skipped when the footage is sped up. Use `[]` to turn it off.
 
-Each pass prints the remaining jerk in pixels. Speeds above 10x multiply every bump.
+Each pass prints the remaining jerk in pixels. You also get a warning when the drone itself shakes violently in part of the footage: those frames are blurred, so leave them out. Speeds above 10x multiply every bump.
 
 Output is 1080×1920 at 30 fps, without audio or colour grading.
 
